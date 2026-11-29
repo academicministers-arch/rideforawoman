@@ -1,0 +1,31 @@
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/fraunces";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  body { @apply bg-sand-50 font-sans text-ink antialiased; }
+  h1, h2, h3, h4 { @apply font-display font-semibold tracking-tight; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-forest-600; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  }
+}
+
+@layer components {
+  .btn { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition focus-visible:outline disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply btn bg-forest-700 text-white shadow-soft hover:bg-forest-800; }
+  .btn-clay { @apply btn bg-clay-600 text-white shadow-soft hover:bg-clay-700; }
+  .btn-outline { @apply btn border border-forest-700/40 bg-white/60 text-forest-800 hover:bg-forest-50; }
+  .btn-danger { @apply btn bg-red-700 text-white hover:bg-red-800; }
+  .btn-sm { @apply min-h-9 rounded-lg px-3 py-1.5 text-xs; }
+  .card { @apply rounded-2xl border border-sand-200 bg-white shadow-soft; }
+  .eyebrow { @apply text-xs font-semibold uppercase tracking-[.16em] text-clay-600; }
+  .field { @apply block w-full rounded-xl border border-sand-300 bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-mute/70 focus:border-forest-600 focus:outline-none focus:ring-2 focus:ring-forest-600/25; }
+  .label { @apply mb-1.5 block text-sm font-medium text-ink; }
+  .hint { @apply mt-1 text-xs text-ink-mute; }
+  .err { @apply mt-1.5 text-xs font-medium text-red-700; }
+}
