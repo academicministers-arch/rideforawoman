@@ -13,7 +13,7 @@ export default async function LoginPage() {
   if (n === 0) redirect("/admin/setup");
   return (
     <>
-      <h1 className="text-2xl">Admin sign in</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">Admin sign in</h1>
       <p className="mt-1 text-sm text-ink-soft">Sign in to manage feedback, forms and website content.</p>
       <LoginForm />
     </>

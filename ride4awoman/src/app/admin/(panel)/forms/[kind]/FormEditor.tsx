@@ -52,12 +52,12 @@ export function FormEditor({ kind, readOnly, responses, versionId, hasDraft, pub
 
   return (
     <div className="space-y-4">
-      <div className="card sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 p-3 lg:top-2">
-        <div className="inline-flex rounded-lg bg-sand-100 p-0.5 text-sm" role="tablist">
-          {(["edit", "preview"] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`rounded-md px-4 py-1.5 font-medium capitalize ${tab === t ? "bg-white text-forest-800 shadow-sm" : "text-ink-mute"}`}>{t}</button>)}
+      <div className="card sticky top-2 z-20 flex flex-wrap items-center justify-between gap-3 p-3">
+        <div className="inline-flex rounded-full border border-sand-200 bg-white p-0.5 text-sm" role="tablist">
+          {(["edit", "preview"] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`rounded-full px-5 py-1.5 font-semibold capitalize transition ${tab === t ? "bg-forest-900 text-white" : "text-ink-mute hover:text-ink"}`}>{t}</button>)}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {dirty && <span className="text-xs font-medium text-clay-700">Unsaved changes</span>}
+          {dirty && <span className="rounded-full bg-clay-50 px-2.5 py-1 text-xs font-semibold text-clay-800">Unsaved changes</span>}
           {!readOnly && <>
             <ActionForm action={saveDraft}><input type="hidden" name="kind" value={kind} /><input type="hidden" name="payload" value={payload} /><SubmitButton className="btn-outline btn-sm">Save draft</SubmitButton></ActionForm>
             {hasDraft && <ConfirmAction action={discardDraft} fields={{ kind }} label="Discard draft" title="Discard the draft?" description="Your unpublished changes will be lost. The live form is not affected." confirmLabel="Discard" danger />}
@@ -77,25 +77,25 @@ export function FormEditor({ kind, readOnly, responses, versionId, hasDraft, pub
       </div>
 
       {problems.length > 0 && !readOnly && tab === "edit" && (
-        <div className="rounded-xl bg-clay-50 px-4 py-3 text-sm text-clay-900 ring-1 ring-clay-200" role="status"><p className="font-semibold">Fix these before publishing:</p><ul className="mt-1 list-disc pl-5">{problems.slice(0, 6).map((p) => <li key={p}>{p}</li>)}</ul></div>
+        <div className="rounded-2xl bg-clay-50 px-4 py-3 text-sm text-clay-900 ring-1 ring-clay-200" role="status"><p className="font-semibold">Fix these before publishing:</p><ul className="mt-1 list-disc pl-5">{problems.slice(0, 6).map((p) => <li key={p}>{p}</li>)}</ul></div>
       )}
 
       {tab === "preview" ? (
-        <div className="mx-auto max-w-2xl rounded-2xl bg-sand-100 p-4 sm:p-6">
+        <div className="site-preview mx-auto max-w-2xl rounded-3xl bg-sand-100 p-4 sm:p-6">
           {qs.length ? <><p className="mb-4 text-sm text-ink-soft">{intro}</p><FeedbackForm key={payload} kind={kind} versionId={versionId} questions={qs.filter((q) => q.label.trim())} preview /></> : <p className="text-sm text-ink-mute">Add a question to preview the form.</p>}
         </div>
       ) : (
         <>
-          <div className="card p-4"><label htmlFor="intro" className="label">Introduction shown above the form</label><textarea id="intro" rows={2} maxLength={400} value={intro} disabled={readOnly} onChange={(e) => { setIntro(e.target.value); setDirty(true); }} className="field" /></div>
+          <div className="card p-4 sm:p-5"><label htmlFor="intro" className="label">Introduction shown above the form</label><textarea id="intro" rows={2} maxLength={400} value={intro} disabled={readOnly} onChange={(e) => { setIntro(e.target.value); setDirty(true); }} className="field" /></div>
           <ol className="space-y-4">
             {qs.map((q, i) => (
-              <li key={q.key} className="card p-4 sm:p-5">
+              <li key={q.key} className="card p-4 sm:p-6">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-ink-mute">Question {i + 1}</p>
+                  <p className="inline-flex h-7 items-center rounded-full bg-sand-100 px-3 text-xs font-semibold uppercase tracking-wide text-ink-soft">Question {i + 1}</p>
                   {!readOnly && <div className="flex gap-1">
-                    <button type="button" className="rounded-lg p-2 hover:bg-sand-100 disabled:opacity-30" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move question ${i + 1} up`}><ArrowUp className="h-4 w-4" /></button>
-                    <button type="button" className="rounded-lg p-2 hover:bg-sand-100 disabled:opacity-30" disabled={i === qs.length - 1} onClick={() => move(i, 1)} aria-label={`Move question ${i + 1} down`}><ArrowDown className="h-4 w-4" /></button>
-                    <ConfirmLocal onConfirm={() => remove(i)} ariaLabel={`Delete question ${i + 1}`} className="rounded-lg p-2 text-red-700 hover:bg-red-50" label={<Trash2 className="h-4 w-4" />} title="Delete this question?" description={<>“{q.label || "Untitled question"}” will be removed from the form once you publish. Answers guests already gave stay in your records.</>} />
+                    <button type="button" className="rounded-full p-2 hover:bg-sand-100 disabled:opacity-30" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move question ${i + 1} up`}><ArrowUp className="h-4 w-4" /></button>
+                    <button type="button" className="rounded-full p-2 hover:bg-sand-100 disabled:opacity-30" disabled={i === qs.length - 1} onClick={() => move(i, 1)} aria-label={`Move question ${i + 1} down`}><ArrowDown className="h-4 w-4" /></button>
+                    <ConfirmLocal onConfirm={() => remove(i)} ariaLabel={`Delete question ${i + 1}`} className="rounded-full p-2 text-red-700 hover:bg-red-50" label={<Trash2 className="h-4 w-4" />} title="Delete this question?" description={<>“{q.label || "Untitled question"}” will be removed from the form once you publish. Answers guests already gave stay in your records.</>} />
                   </div>}
                 </div>
                 <fieldset disabled={readOnly} className="mt-3 grid gap-4 sm:grid-cols-2">
@@ -124,7 +124,7 @@ export function FormEditor({ kind, readOnly, responses, versionId, hasDraft, pub
                     <div className="sm:col-span-2"><p className="label">Options</p>
                       <ul className="space-y-2">{(q.config.options ?? []).map((o, n) => (
                         <li key={o.value} className="flex gap-2"><input aria-label={`Option ${n + 1}`} className="field !py-2" value={o.label} maxLength={100} onChange={(e) => update(i, { config: { ...q.config, options: q.config.options!.map((x, m) => (m === n ? { ...x, label: e.target.value } : x)) } })} />
-                          <button type="button" className="rounded-lg p-2 text-ink-mute hover:bg-sand-100" aria-label={`Remove option ${n + 1}`} onClick={() => update(i, { config: { ...q.config, options: q.config.options!.filter((_, m) => m !== n) } })}><X className="h-4 w-4" /></button></li>
+                          <button type="button" className="rounded-full p-2 text-ink-mute hover:bg-sand-100" aria-label={`Remove option ${n + 1}`} onClick={() => update(i, { config: { ...q.config, options: q.config.options!.filter((_, m) => m !== n) } })}><X className="h-4 w-4" /></button></li>
                       ))}</ul>
                       <button type="button" className="btn-outline btn-sm mt-2" onClick={() => update(i, { config: { ...q.config, options: [...(q.config.options ?? []), newOpt()] } })}><Plus className="h-3.5 w-3.5" /> Add option</button>
                     </div>
@@ -133,7 +133,7 @@ export function FormEditor({ kind, readOnly, responses, versionId, hasDraft, pub
               </li>
             ))}
           </ol>
-          {qs.length === 0 && <div className="card p-8 text-center text-sm text-ink-mute">This form has no questions yet.</div>}
+          {qs.length === 0 && <div className="card p-10 text-center text-sm text-ink-mute">This form has no questions yet.</div>}
           {!readOnly && <button type="button" className="btn-outline" onClick={() => { setQs((a) => [...a, blank()]); setDirty(true); }}><Plus className="h-4 w-4" /> Add question</button>}
         </>
       )}

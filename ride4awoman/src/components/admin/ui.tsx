@@ -19,8 +19,8 @@ export function ActionForm({ action, children, className, encType }: { action: A
   return (
     <form action={formAction} className={className} encType={encType}>
       {children}
-      {state?.error && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">{state.error}</p>}
-      {state?.ok && <p className="mt-3 rounded-lg bg-forest-50 px-3 py-2 text-sm text-forest-800" role="status">{state.ok}</p>}
+      {state?.error && <p className="mt-3 rounded-2xl bg-red-50 px-4 py-2.5 text-sm text-red-800" role="alert">{state.error}</p>}
+      {state?.ok && <p className="mt-3 rounded-2xl bg-forest-50 px-4 py-2.5 text-sm text-forest-800" role="status">{state.ok}</p>}
     </form>
   );
 }
@@ -41,10 +41,10 @@ export function ConfirmAction({ action, fields, label, title, description, confi
       <AlertDialog.Trigger asChild><button type="button" className={className}>{label}</button></AlertDialog.Trigger>
       <AlertDialog.Portal>
         <AlertDialog.Overlay className="fixed inset-0 z-[60] bg-ink/50" />
-        <AlertDialog.Content className="fixed left-1/2 top-1/2 z-[61] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-2xl">
-          <AlertDialog.Title className="font-display text-lg font-semibold">{title}</AlertDialog.Title>
+        <AlertDialog.Content className="fixed left-1/2 top-1/2 z-[61] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-3xl bg-white p-6 shadow-2xl">
+          <AlertDialog.Title className="text-lg font-semibold">{title}</AlertDialog.Title>
           <AlertDialog.Description asChild><div className="mt-2 text-sm text-ink-soft">{description}</div></AlertDialog.Description>
-          {state?.error && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">{state.error}</p>}
+          {state?.error && <p className="mt-3 rounded-2xl bg-red-50 px-4 py-2.5 text-sm text-red-800" role="alert">{state.error}</p>}
           <form action={formAction} className="mt-6 flex justify-end gap-2">
             {Object.entries(fields ?? {}).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
             <AlertDialog.Cancel asChild><button type="button" className="btn-outline btn-sm">Cancel</button></AlertDialog.Cancel>
@@ -53,7 +53,7 @@ export function ConfirmAction({ action, fields, label, title, description, confi
         </AlertDialog.Content>
       </AlertDialog.Portal>
     </AlertDialog.Root>
-    {state?.ok && <span className="basis-full rounded-lg bg-forest-50 px-3 py-2 text-sm text-forest-800" role="status">{state.ok}</span>}
+    {state?.ok && <span className="basis-full rounded-2xl bg-forest-50 px-4 py-2.5 text-sm text-forest-800" role="status">{state.ok}</span>}
     </>
   );
 }
@@ -67,8 +67,8 @@ export function ConfirmLocal({ onConfirm, label, title, description, confirmLabe
       <AlertDialog.Trigger asChild><button type="button" className={className} aria-label={ariaLabel}>{label}</button></AlertDialog.Trigger>
       <AlertDialog.Portal>
         <AlertDialog.Overlay className="fixed inset-0 z-[60] bg-ink/50" />
-        <AlertDialog.Content className="fixed left-1/2 top-1/2 z-[61] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-2xl">
-          <AlertDialog.Title className="font-display text-lg font-semibold">{title}</AlertDialog.Title>
+        <AlertDialog.Content className="fixed left-1/2 top-1/2 z-[61] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-3xl bg-white p-6 shadow-2xl">
+          <AlertDialog.Title className="text-lg font-semibold">{title}</AlertDialog.Title>
           <AlertDialog.Description asChild><div className="mt-2 text-sm text-ink-soft">{description}</div></AlertDialog.Description>
           <div className="mt-6 flex justify-end gap-2">
             <AlertDialog.Cancel asChild><button type="button" className="btn-outline btn-sm">Cancel</button></AlertDialog.Cancel>
@@ -77,5 +77,31 @@ export function ConfirmLocal({ onConfirm, label, title, description, confirmLabe
         </AlertDialog.Content>
       </AlertDialog.Portal>
     </AlertDialog.Root>
+  );
+}
+
+/** Page title row used at the top of every admin page: big title, quiet subtitle, optional pill action on the right. */
+export function PageHeader({ title, subtitle, action }: { title: ReactNode; subtitle?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      <div className="min-w-0 max-w-3xl"><h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>{subtitle && <p className="mt-1 text-sm text-ink-mute">{subtitle}</p>}</div>
+      {action && <div className="flex flex-wrap items-center gap-2">{action}</div>}
+    </div>
+  );
+}
+
+/** Small rounded status label. */
+export function Chip({ children, tone = "neutral", className }: { children: ReactNode; tone?: "neutral" | "clay" | "forest" | "dark"; className?: string }) {
+  const c = { neutral: "bg-sand-100 text-ink-soft", clay: "bg-clay-50 text-clay-800", forest: "bg-forest-50 text-forest-800", dark: "bg-forest-900 text-white" }[tone];
+  return <span className={cn("inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold", c, className)}>{children}</span>;
+}
+
+/** Card heading row: title on the left, optional control on the right. */
+export function CardTitle({ children, hint, action }: { children: ReactNode; hint?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <div><h2 className="text-[15px] font-semibold">{children}</h2>{hint && <p className="mt-0.5 text-xs text-ink-mute">{hint}</p>}</div>
+      {action}
+    </div>
   );
 }

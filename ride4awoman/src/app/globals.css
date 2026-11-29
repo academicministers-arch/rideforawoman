@@ -28,4 +28,32 @@
   .label { @apply mb-1.5 block text-sm font-medium text-ink; }
   .hint { @apply mt-1 text-xs text-ink-mute; }
   .err { @apply mt-1.5 text-xs font-medium text-red-700; }
+
+  /*
+   * Admin design language: soft canvas, large rounded white cards, pill buttons and
+   * pill navigation. Scoped to .admin-root so the public website is untouched.
+   * Colours still come from the brand tokens (forest, clay, sand, ink).
+   */
+  .admin-root h1, .admin-root h2, .admin-root h3, .admin-root h4 { @apply font-sans; }
+  .admin-root .card { @apply rounded-3xl border border-sand-200/70 bg-white shadow-[0_1px_2px_rgba(29,42,36,.04),0_10px_30px_-18px_rgba(29,42,36,.22)]; }
+  .admin-root .btn { @apply min-h-10 rounded-full px-5; }
+  .admin-root .btn-sm { @apply min-h-9 rounded-full px-4 text-xs; }
+  .admin-root .btn-primary { @apply bg-forest-900 shadow-none hover:bg-forest-700; }
+  .admin-root .btn-outline { @apply border-sand-300 bg-white text-ink hover:bg-sand-100; }
+  .admin-root .btn-danger { @apply rounded-full; }
+  .admin-root .field { @apply rounded-2xl border-sand-200 bg-sand-50 focus:bg-white; }
+  .admin-root .label { @apply text-[13px] font-semibold text-ink-soft; }
+  .admin-root table thead { @apply bg-sand-50; }
+  .admin-root details > summary::-webkit-details-marker { display: none; }
+  /* The form preview inside the editor must look exactly like the public site, so it opts out. */
+  .admin-root .site-preview h1, .admin-root .site-preview h2, .admin-root .site-preview h3, .admin-root .site-preview h4 { @apply font-display; }
+  .admin-root .site-preview .card { @apply rounded-2xl border-sand-200 shadow-soft; }
+  .admin-root .site-preview .btn { @apply min-h-11 rounded-xl px-5; }
+  .admin-root .site-preview .btn-sm { @apply min-h-9 rounded-lg px-3 text-xs; }
+  .admin-root .site-preview .btn-primary { @apply bg-forest-700 shadow-soft hover:bg-forest-800; }
+  .admin-root .site-preview .btn-outline { @apply border-forest-700/40 bg-white/60 text-forest-800 hover:bg-forest-50; }
+  .admin-root .site-preview .field { @apply rounded-xl border-sand-300 bg-white; }
+  .admin-root .site-preview .label { @apply text-sm font-medium text-ink; }
+  .no-scrollbar { scrollbar-width: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
 }

@@ -5,7 +5,7 @@ import { announcements } from "@/lib/db/schema";
 import { requireAdmin } from "@/lib/auth";
 import { imageKitConfigured, ikUrl } from "@/lib/imagekit";
 import { fmtDate } from "@/lib/utils";
-import { ActionForm, ConfirmAction, SubmitButton } from "@/components/admin/ui";
+import { ActionForm, ConfirmAction, PageHeader, SubmitButton } from "@/components/admin/ui";
 import { deleteAnnouncement, saveAnnouncement, setAnnouncementActive } from "./actions";
 
 export const metadata = { title: "Announcements" };
@@ -33,22 +33,22 @@ export default async function AnnouncementsAdmin() {
   const me = await requireAdmin();
   const rows = await db.select().from(announcements).orderBy(desc(announcements.createdAt));
   const ik = imageKitConfigured(), w = me.canWrite, now = Date.now();
-  const status = (a: (typeof rows)[number]) => !a.active ? ["Unpublished", "bg-sand-200"] : a.publishAt && a.publishAt.getTime() > now ? [`Scheduled · ${fmtDate(a.publishAt)}`, "bg-clay-50 text-clay-800"] : ["Live", "bg-forest-50 text-forest-800"];
+  const status = (a: (typeof rows)[number]) => !a.active ? ["Unpublished", "bg-sand-100 text-ink-soft"] : a.publishAt && a.publishAt.getTime() > now ? [`Scheduled · ${fmtDate(a.publishAt)}`, "bg-clay-50 text-clay-800"] : ["Live", "bg-forest-50 text-forest-800"];
   return (
     <div className="space-y-6">
-      <div><h1 className="text-2xl">Announcements</h1><p className="text-sm text-ink-mute">Shown in the News section of the home page once published. Unpublished and scheduled items are never visible to guests.</p></div>
-      {w && <section className="card p-5" aria-label="New announcement"><h2 className="flex items-center gap-2 font-sans text-sm font-semibold"><Megaphone className="h-4 w-4" /> New announcement</h2><ActionForm action={saveAnnouncement} className="mt-4"><Fields ik={ik} w={w} /></ActionForm></section>}
+      <PageHeader title="Announcements" subtitle="Shown in the News section of the home page once published. Unpublished and scheduled items are never visible to guests." />
+      {w && <section className="card p-5 sm:p-6" aria-label="New announcement"><h2 className="flex items-center gap-2 text-[15px] font-semibold"><Megaphone className="h-4 w-4 text-clay-600" aria-hidden /> New announcement</h2><ActionForm action={saveAnnouncement} className="mt-4"><Fields ik={ik} w={w} /></ActionForm></section>}
       <section aria-label="All announcements" className="space-y-3">
         {rows.length === 0 && <div className="card p-10 text-center text-sm text-ink-mute">No announcements yet.</div>}
         {rows.map((a) => { const [label, cls] = status(a); return (
           <details key={a.id} className="card group">
-            <summary className="flex cursor-pointer list-none flex-wrap items-center gap-3 p-4">
+            <summary className="flex cursor-pointer list-none flex-wrap items-center gap-3 p-4 sm:px-6">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              {a.imageUrl && <img src={ikUrl(a.imageUrl, 120, "imagekit")} alt="" className="h-10 w-10 rounded-lg object-cover" />}
-              <span className="font-medium">{a.title}</span><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${cls}`}>{label}</span>
-              <span className="ml-auto text-xs text-ink-mute group-open:hidden">Edit</span>
+              {a.imageUrl && <img src={ikUrl(a.imageUrl, 120, "imagekit")} alt="" className="h-11 w-11 rounded-2xl object-cover" />}
+              <span className="font-medium">{a.title}</span><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${cls}`}>{label}</span>
+              <span className="ml-auto inline-flex h-8 items-center rounded-full border border-sand-200 px-3 text-xs font-semibold text-ink-soft group-open:hidden">Edit</span>
             </summary>
-            <div className="border-t border-sand-200 p-5">
+            <div className="border-t border-sand-200 p-5 sm:p-6">
               <ActionForm action={saveAnnouncement}><Fields a={a} ik={ik} w={w} /></ActionForm>
               {w && <div className="mt-4 flex flex-wrap gap-2 border-t border-sand-200 pt-4">
                 <ActionForm action={setAnnouncementActive}><input type="hidden" name="id" value={a.id} /><input type="hidden" name="active" value={a.active ? "0" : "1"} /><SubmitButton className="btn-outline btn-sm">{a.active ? "Unpublish" : "Publish now"}</SubmitButton></ActionForm>

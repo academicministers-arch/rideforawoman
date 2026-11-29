@@ -1,126 +1,87 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
-import { asc, desc, eq } from "drizzle-orm";
-import { ArrowLeft, Sparkles, Star } from "lucide-react";
+import { desc, count } from "drizzle-orm";
+import { Download, Inbox, Search } from "lucide-react";
 import { db } from "@/lib/db/client";
-import { adminNotes, aiSummaries, feedback, feedbackAnswers, feedbackTags, formVersions } from "@/lib/db/schema";
+import { feedback } from "@/lib/db/schema";
 import { requireAdmin } from "@/lib/auth";
-import { answerToText } from "@/lib/forms/logic";
-import { isRating, type AnswerValue, type QConfig } from "@/lib/forms/types";
-import { fmtDate, safeJson } from "@/lib/utils";
-import { aiConfigured } from "@/lib/ai";
-import { ActionForm, ConfirmAction, SubmitButton } from "@/components/admin/ui";
-import { addNote, deleteFeedback, setResolution, setReviewed, summarizeFeedbackAction } from "../actions";
+import { feedbackConditions, PAGE_SIZE, type ListParams } from "@/lib/feedback-query";
+import { TOPICS } from "@/lib/forms/types";
+import { fmtDate } from "@/lib/utils";
+import { Chip, PageHeader } from "@/components/admin/ui";
 
-export const metadata = { title: "Feedback record" };
+export const metadata = { title: "Feedback" };
+type SP = Promise<Record<string, string | string[] | undefined>>;
 
-export default async function FeedbackDetail({ params }: { params: Promise<{ id: string }> }) {
+export default async function FeedbackList({ searchParams }: { searchParams: SP }) {
   const me = await requireAdmin();
-  const { id } = await params;
-  const [f] = await db.select().from(feedback).where(eq(feedback.id, id)).limit(1);
-  if (!f) notFound();
-  const [answers, notes, tags, summaries, ver] = await Promise.all([
-    db.select().from(feedbackAnswers).where(eq(feedbackAnswers.feedbackId, id)).orderBy(asc(feedbackAnswers.position)),
-    db.select().from(adminNotes).where(eq(adminNotes.feedbackId, id)).orderBy(desc(adminNotes.createdAt)),
-    db.select().from(feedbackTags).where(eq(feedbackTags.feedbackId, id)),
-    db.select().from(aiSummaries).where(eq(aiSummaries.feedbackId, id)).orderBy(desc(aiSummaries.createdAt)).limit(1),
-    f.formVersionId ? db.select().from(formVersions).where(eq(formVersions.id, f.formVersionId)).limit(1) : Promise.resolve([]),
+  const raw = await searchParams;
+  const one = (k: string) => (Array.isArray(raw[k]) ? raw[k]![0] : (raw[k] as string | undefined)) || undefined;
+  const p: ListParams = { q: one("q"), kind: one("kind"), rating: one("rating"), from: one("from"), to: one("to"), topic: one("topic"), status: one("status") };
+  const page = Math.max(1, Number(one("page")) || 1);
+  const where = feedbackConditions(p, me.canSeeContact);
+  const [[{ n }], rows] = await Promise.all([
+    db.select({ n: count() }).from(feedback).where(where),
+    db.select().from(feedback).where(where).orderBy(desc(feedback.createdAt)).limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE),
   ]);
-  const summary = summaries[0];
-  const hidden = { id };
+  const pages = Math.max(1, Math.ceil(n / PAGE_SIZE));
+  const qs = (extra: Record<string, string | number>) => { const u = new URLSearchParams(); for (const [k, v] of Object.entries({ ...p, ...extra })) if (v) u.set(k, String(v)); return u.toString(); };
+  const active = Object.values(p).some(Boolean);
 
   return (
     <div className="space-y-5">
-      <Link href="/admin/feedback" className="inline-flex items-center gap-1.5 text-sm text-ink-soft hover:text-ink"><ArrowLeft className="h-4 w-4" /> All feedback</Link>
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl">Feedback <span className="font-mono text-xl text-forest-700">{f.ref}</span></h1>
-        <span className="rounded-full bg-sand-100 px-2.5 py-1 text-xs font-medium capitalize">{f.kind}</span>
-        {f.reviewStatus === "unreviewed" ? <span className="rounded-full bg-clay-50 px-2.5 py-1 text-xs font-medium text-clay-800">Unreviewed</span> : <span className="rounded-full bg-sand-100 px-2.5 py-1 text-xs font-medium">Reviewed{f.reviewedBy ? ` by ${f.reviewedBy}` : ""}</span>}
-        {f.resolution === "open" && <span className="rounded-full bg-clay-50 px-2.5 py-1 text-xs font-medium text-clay-800">Follow-up open</span>}
-        {f.resolution === "resolved" && <span className="rounded-full bg-forest-50 px-2.5 py-1 text-xs font-medium text-forest-800">Resolved</span>}
-      </div>
+      <PageHeader title="Feedback" subtitle={`${n} response${n === 1 ? "" : "s"}${active ? " match your filters" : " in total"}`}
+        action={me.canWrite ? <a href={`/api/admin/export?${qs({})}`} className="btn-primary"><Download className="h-4 w-4" aria-hidden /> Export CSV</a> : undefined} />
 
-      <div className="grid gap-5 lg:grid-cols-[1fr_22rem]">
-        <div className="space-y-5">
-          <section className="card p-5" aria-label="Guest">
-            <h2 className="font-sans text-sm font-semibold">Guest</h2>
-            <dl className="mt-3 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
-              <Item k="Name" v={f.name ?? "Anonymous"} />
-              <Item k="Submitted" v={fmtDate(f.createdAt)} />
-              <Item k="Date of visit" v={f.visitDate ?? "—"} />
-              <Item k="Overall rating" v={f.overallRating !== null ? `${f.overallRating.toFixed(1)} / 5 (${f.sentiment})` : "—"} />
-              {me.canSeeContact ? <><Item k="Phone" v={f.phone ?? "—"} /><Item k="Email" v={f.email ?? "—"} /></> : <Item k="Contact details" v="Hidden for your role" />}
-              <Item k="Form version" v={ver[0] ? `Version ${ver[0].versionNumber}` : "—"} />
-            </dl>
-            {tags.length > 0 && <div className="mt-4 flex flex-wrap gap-1.5" aria-label="Topics">{tags.map((t) => <Link key={t.tag} href={`/admin/feedback?topic=${encodeURIComponent(t.tag)}`} className="rounded-full bg-forest-50 px-2.5 py-1 text-xs font-medium text-forest-800 hover:bg-forest-100">{t.tag}</Link>)}</div>}
-          </section>
+      <form method="get" className="card grid gap-3 p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-4" aria-label="Filter feedback">
+        <div className="sm:col-span-2"><label htmlFor="q" className="label !mb-1 text-xs">Search {me.canSeeContact ? "name, phone, email or reference" : "name or reference"}</label>
+          <div className="relative"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-ink-mute" aria-hidden /><input id="q" name="q" defaultValue={p.q} className="field !pl-9" /></div></div>
+        <Sel id="kind" label="Service" v={p.kind} opts={[["accommodation", "Accommodation"], ["restaurant", "Restaurant"]]} all="All services" />
+        <Sel id="rating" label="Rating" v={p.rating} opts={[["5", "5 stars"], ["4", "4 stars"], ["3", "3 stars"], ["2", "2 stars"], ["1", "1 star"]]} all="Any rating" />
+        <div><label htmlFor="from" className="label !mb-1 text-xs">From</label><input id="from" name="from" type="date" defaultValue={p.from} className="field" /></div>
+        <div><label htmlFor="to" className="label !mb-1 text-xs">To</label><input id="to" name="to" type="date" defaultValue={p.to} className="field" /></div>
+        <Sel id="topic" label="Topic" v={p.topic} opts={TOPICS.map((t) => [t, t])} all="All topics" />
+        <Sel id="status" label="Status" v={p.status} opts={[["unreviewed", "Unreviewed"], ["reviewed", "Reviewed"], ["open", "Follow-up open"], ["resolved", "Resolved"], ["low", "Low rated (below 3)"], ["anonymous", "Anonymous"]]} all="Any status" />
+        <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-4"><button className="btn-primary btn-sm">Apply filters</button>{active && <Link href="/admin/feedback" className="btn-outline btn-sm">Clear</Link>}</div>
+      </form>
 
-          <section className="card" aria-label="Original answers">
-            <div className="border-b border-sand-200 px-5 py-3"><h2 className="font-sans text-sm font-semibold">Original questions and answers</h2><p className="text-xs text-ink-mute">Shown exactly as the guest saw and answered them.</p></div>
-            <ol className="divide-y divide-sand-200">
-              {answers.map((a) => {
-                const cfg = safeJson<QConfig>(a.config, {});
-                const v = safeJson<AnswerValue | undefined>(a.valueJson, undefined);
-                return (
-                  <li key={a.id} className="px-5 py-4">
-                    <p className="text-sm font-medium">{a.label}{a.category && <span className="ml-2 rounded bg-sand-100 px-1.5 py-0.5 text-[11px] font-normal text-ink-mute">{a.category}</span>}</p>
-                    {a.type === "star_rating" && typeof v === "number" ? (
-                      <p className="mt-1 flex items-center gap-2 text-sm"><span className="flex" aria-hidden>{[1, 2, 3, 4, 5].map((i) => <Star key={i} className={`h-4 w-4 ${i <= v ? "fill-clay-400 text-clay-500" : "text-sand-300"}`} />)}</span>{answerToText({ type: a.type, config: cfg }, v)}</p>
-                    ) : isRating(a.type) ? <p className="mt-1 text-sm tabular-nums">{answerToText({ type: a.type, config: cfg }, v)}</p>
-                    : <p className="mt-1 whitespace-pre-line text-sm text-ink-soft">{answerToText({ type: a.type, config: cfg }, v) || "—"}</p>}
-                  </li>
-                );
-              })}
-              {answers.length === 0 && <li className="px-5 py-6 text-sm text-ink-mute">No answers were recorded.</li>}
-            </ol>
-          </section>
+      {rows.length === 0 ? (
+        <div className="card flex flex-col items-center p-12 text-center"><span className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-sand-100"><Inbox className="h-7 w-7 text-ink-mute" aria-hidden /></span><h2 className="mt-4 text-lg font-semibold">{active ? "No feedback matches these filters" : "No feedback yet"}</h2><p className="mt-1 text-sm text-ink-soft">{active ? "Try removing a filter." : "Responses will appear here as guests submit the forms."}</p></div>
+      ) : (
+        <div className="card overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[44rem] text-left text-sm">
+              <caption className="sr-only">Feedback submissions</caption>
+              <thead className="border-b border-sand-200 bg-sand-50 text-xs uppercase tracking-wide text-ink-mute"><tr><th className="px-4 py-3 font-semibold">Reference</th><th className="px-4 py-3 font-semibold">Submitted</th><th className="px-4 py-3 font-semibold">Guest</th><th className="px-4 py-3 font-semibold">Service</th><th className="px-4 py-3 font-semibold">Rating</th><th className="px-4 py-3 font-semibold">Status</th></tr></thead>
+              <tbody className="divide-y divide-sand-200">
+                {rows.map((r) => (
+                  <tr key={r.id} className="transition hover:bg-sand-50">
+                    <td className="px-4 py-3"><Link href={`/admin/feedback/${r.id}`} className="font-mono text-xs font-semibold text-forest-700 hover:underline">{r.ref}</Link></td>
+                    <td className="whitespace-nowrap px-4 py-3 text-ink-soft">{fmtDate(r.createdAt)}</td>
+                    <td className="px-4 py-3">{r.name ?? <span className="text-ink-mute">Anonymous</span>}</td>
+                    <td className="px-4 py-3 capitalize">{r.kind}</td>
+                    <td className="px-4 py-3 tabular-nums">{r.overallRating !== null ? <span className={r.overallRating < 3 ? "font-semibold text-clay-700" : ""}>{r.overallRating.toFixed(1)} ★</span> : "—"}</td>
+                    <td className="px-4 py-3"><div className="flex flex-wrap gap-1.5">
+                      {r.reviewStatus === "unreviewed" ? <Chip tone="clay">Unreviewed</Chip> : <Chip>Reviewed</Chip>}
+                      {r.resolution === "open" && <Chip tone="clay">Follow-up open</Chip>}{r.resolution === "resolved" && <Chip tone="forest">Resolved</Chip>}
+                    </div></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <nav className="flex items-center justify-between border-t border-sand-200 px-5 py-3.5 text-sm" aria-label="Pagination">
+            <span className="text-ink-mute">Page {page} of {pages}</span>
+            <div className="flex gap-2">
+              {page > 1 ? <Link href={`/admin/feedback?${qs({ page: page - 1 })}`} className="btn-outline btn-sm">Previous</Link> : <span className="btn-outline btn-sm opacity-40">Previous</span>}
+              {page < pages ? <Link href={`/admin/feedback?${qs({ page: page + 1 })}`} className="btn-outline btn-sm">Next</Link> : <span className="btn-outline btn-sm opacity-40">Next</span>}
+            </div>
+          </nav>
         </div>
-
-        <div className="space-y-5">
-          {me.canWrite && (
-            <section className="card space-y-4 p-5" aria-label="Review and resolution">
-              <h2 className="font-sans text-sm font-semibold">Review</h2>
-              <ActionForm action={setReviewed}><input type="hidden" name="id" value={id} /><input type="hidden" name="reviewed" value={f.reviewStatus === "reviewed" ? "0" : "1"} /><SubmitButton className="btn-outline btn-sm w-full">{f.reviewStatus === "reviewed" ? "Mark as unreviewed" : "Mark as reviewed"}</SubmitButton></ActionForm>
-              <div className="flex flex-wrap gap-2">
-                {f.resolution !== "resolved" && <ActionForm action={setResolution}><input type="hidden" name="id" value={id} /><input type="hidden" name="resolution" value="resolved" /><SubmitButton className="btn-primary btn-sm">Mark as resolved</SubmitButton></ActionForm>}
-                {f.resolution !== "open" && <ActionForm action={setResolution}><input type="hidden" name="id" value={id} /><input type="hidden" name="resolution" value="open" /><SubmitButton className="btn-outline btn-sm">{f.resolution === "resolved" ? "Reopen" : "Flag for follow-up"}</SubmitButton></ActionForm>}
-                {f.resolution === "open" && <ActionForm action={setResolution}><input type="hidden" name="id" value={id} /><input type="hidden" name="resolution" value="none" /><SubmitButton className="btn-outline btn-sm">No follow-up needed</SubmitButton></ActionForm>}
-              </div>
-              {f.resolvedAt && <p className="text-xs text-ink-mute">Resolved {fmtDate(f.resolvedAt)}{f.resolvedBy ? ` by ${f.resolvedBy}` : ""}</p>}
-            </section>
-          )}
-
-          <section className="card p-5" aria-label="Internal notes">
-            <h2 className="font-sans text-sm font-semibold">Internal notes</h2>
-            <p className="text-xs text-ink-mute">Visible to administrators only, never to guests.</p>
-            {me.canWrite && (
-              <ActionForm action={addNote} className="mt-3"><input type="hidden" name="id" value={id} /><label htmlFor="note" className="sr-only">New note</label><textarea id="note" name="body" rows={3} maxLength={2000} className="field" placeholder="e.g. Called the guest, offered a refund of the laundry fee." /><div className="mt-2"><SubmitButton>Add note</SubmitButton></div></ActionForm>
-            )}
-            <ul className="mt-4 space-y-3">{notes.map((n) => <li key={n.id} className="rounded-xl bg-sand-50 p-3 text-sm"><p className="whitespace-pre-line">{n.body}</p><p className="mt-1 text-xs text-ink-mute">{n.authorName} · {fmtDate(n.createdAt)}</p></li>)}{notes.length === 0 && <li className="text-sm text-ink-mute">No notes yet.</li>}</ul>
-          </section>
-
-          <section className="card p-5" aria-label="AI summary">
-            <div className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-clay-600" aria-hidden /><h2 className="font-sans text-sm font-semibold">AI summary</h2></div>
-            {summary ? (
-              <div className="mt-3 rounded-xl border border-dashed border-clay-300 bg-clay-50/50 p-3">
-                <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-clay-700">AI-generated · not the guest&apos;s words</p>
-                <p className="whitespace-pre-line text-sm">{summary.content}</p>
-                <p className="mt-2 text-xs text-ink-mute">{fmtDate(summary.createdAt)} · {summary.model}</p>
-              </div>
-            ) : <p className="mt-2 text-sm text-ink-mute">No summary yet.</p>}
-            {me.canWrite && (aiConfigured() ? <ActionForm action={summarizeFeedbackAction} className="mt-3"><input type="hidden" name="id" value={id} /><SubmitButton className="btn-outline btn-sm" pendingText="Summarising…">{summary ? "Regenerate" : "Generate summary"}</SubmitButton></ActionForm> : <p className="mt-3 text-xs text-ink-mute">AI is not configured (HF_API_KEY).</p>)}
-          </section>
-
-          {me.canWrite && (
-            <section className="card p-5" aria-label="Danger zone">
-              <h2 className="font-sans text-sm font-semibold text-red-800">Delete this record</h2>
-              <p className="mt-1 text-xs text-ink-mute">Permanently removes the response, its answers and notes. Use for data-removal requests.</p>
-              <div className="mt-3"><ConfirmAction action={deleteFeedback} fields={hidden} label="Delete feedback" title="Delete this feedback?" description="This cannot be undone. The response, answers, notes and AI summary will be permanently removed." confirmLabel="Delete permanently" danger className="btn-outline btn-sm !border-red-300 !text-red-800" /></div>
-            </section>
-          )}
-        </div>
-      </div>
+      )}
     </div>
   );
 }
-const Item = ({ k, v }: { k: string; v: string }) => <div><dt className="text-xs text-ink-mute">{k}</dt><dd className="font-medium">{v}</dd></div>;
+
+function Sel({ id, label, v, opts, all }: { id: string; label: string; v?: string; opts: (readonly [string, string])[]; all: string }) {
+  return <div><label htmlFor={id} className="label !mb-1 text-xs">{label}</label><select id={id} name={id} defaultValue={v ?? ""} className="field"><option value="">{all}</option>{opts.map(([val, text]) => <option key={val} value={val}>{text}</option>)}</select></div>;
+}
