@@ -20,7 +20,8 @@ const nextConfig = {
   poweredByHeader: false,
   eslint: { ignoreDuringBuilds: true },
   serverExternalPackages: ["@libsql/client", "libsql", "bcryptjs"],
-  experimental: { serverActions: { bodySizeLimit: "10mb" } },
+  // allowedOrigins lets forms work behind GitHub Codespaces' port forwarding; add your own domain if you use one.
+  experimental: { serverActions: { bodySizeLimit: "10mb", allowedOrigins: ["localhost:3000", "*.app.github.dev", ...(process.env.AUTH_URL ? [new URL(process.env.AUTH_URL).host] : [])] } },
   async headers() {
     const common = [
       { key: "X-Content-Type-Options", value: "nosniff" },
