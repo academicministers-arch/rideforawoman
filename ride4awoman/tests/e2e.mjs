@@ -205,6 +205,25 @@ await page.screenshot({ path: `${SHOTS}/admin-gallery.png`, fullPage: true });
 const blocked = await page.request.post(BASE + "/admin/gallery", { headers: { "Next-Action": "00" }, multipart: { x: "1" } });
 ok(blocked.status() !== 500, "forged action call does not crash the server");
 
+console.log("Meeting reports");
+await page.goto(BASE + "/admin/reports");
+await page.getByLabel("Report title (optional)").fill("Test meeting report");
+await page.getByRole("button", { name: "Create report and link" }).click();
+await page.getByText("Report created").waitFor();
+const rpath = await page.getByRole("link", { name: "Open" }).first().getAttribute("href");
+ok(/^\/r\/[\w-]{20,}$/.test(rpath), "report link created: " + rpath);
+await page.screenshot({ path: `${SHOTS}/admin-reports.png`, fullPage: true });
+const pub = await anon.request.get(BASE + rpath);
+const body = await pub.body();
+ok(pub.status() === 200 && (pub.headers()["content-type"] || "").includes("application/pdf") && body.subarray(0, 4).toString() === "%PDF", "link opens as a PDF without signing in");
+fs.writeFileSync("/tmp/claude-0/report.pdf", body);
+ok(!body.toString("latin1").includes("grace@example.test"), "no guest email inside the report file");
+ok((await anon.request.get(BASE + "/r/not-a-real-token-1234567890")).status() === 404, "unknown report link returns 404");
+await page.getByRole("button", { name: "Switch off" }).first().click();
+await page.getByRole("button", { name: "Switch off" }).last().click();
+await page.getByText("Link switched off").first().waitFor().catch(() => {});
+ok((await anon.request.get(BASE + rpath)).status() === 404, "switched-off link stops working");
+
 console.log("Team, roles and settings");
 await page.goto(BASE + "/admin/team");
 await page.getByLabel("Name", { exact: true }).fill("View Only"); await page.getByLabel("Email").fill("viewer@example.test"); await page.getByLabel("Role").selectOption("viewer"); await page.getByLabel("Temporary password").fill("Viewer-Password-2026");

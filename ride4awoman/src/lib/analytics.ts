@@ -23,7 +23,7 @@ export function parseFilters(sp: Record<string, string | string[] | undefined>):
   };
 }
 
-function where(f: Filters): SQL {
+export function where(f: Filters): SQL {
   const parts: SQL[] = [sql`1=1`];
   if (f.from) parts.push(sql`f.created_at >= ${dayStart(f.from)}`);
   if (f.to) parts.push(sql`f.created_at < ${dayStart(f.to) + 86400}`);

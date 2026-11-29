@@ -196,3 +196,22 @@ export const settings = sqliteTable("settings", {
   value: text("value").notNull(),
   updatedAt: ts("updated_at").notNull().default(now),
 });
+
+/* ---------------------------------- reports ---------------------------------- */
+/** A frozen meeting report that can be opened as a PDF through a private link, without signing in. */
+export const reportLinks = sqliteTable("report_links", {
+  id: text("id").primaryKey(),
+  /** Long random secret that forms the link. Anyone holding it can open the PDF until it expires or is revoked. */
+  token: text("token").notNull(),
+  title: text("title").notNull(),
+  periodLabel: text("period_label").notNull(),
+  /** JSON snapshot of everything in the report, taken when the link was created. */
+  snapshot: text("snapshot").notNull(),
+  createdBy: text("created_by").notNull(),
+  createdByName: text("created_by_name"),
+  createdAt: ts("created_at").notNull().default(now),
+  expiresAt: ts("expires_at").notNull(),
+  revokedAt: ts("revoked_at"),
+  openCount: integer("open_count").notNull().default(0),
+  lastOpenedAt: ts("last_opened_at"),
+}, (t) => [uniqueIndex("report_links_token_uq").on(t.token), index("report_links_created_idx").on(t.createdAt)]);

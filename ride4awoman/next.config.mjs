@@ -19,7 +19,7 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   eslint: { ignoreDuringBuilds: true },
-  serverExternalPackages: ["@libsql/client", "libsql", "bcryptjs"],
+  serverExternalPackages: ["@libsql/client", "libsql", "bcryptjs", "pdfkit"],
   // allowedOrigins lets forms work behind GitHub Codespaces' port forwarding; add your own domain if you use one.
   experimental: { serverActions: { bodySizeLimit: "10mb", allowedOrigins: ["localhost:3000", "*.app.github.dev", ...(process.env.AUTH_URL ? [new URL(process.env.AUTH_URL).host] : [])] } },
   async headers() {

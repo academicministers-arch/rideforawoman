@@ -2,13 +2,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { BarChart3, Bell, ExternalLink, FileText, Images, LayoutDashboard, LogOut, Megaphone, MessageSquare, MessagesSquare, Settings, Users } from "lucide-react";
+import { BarChart3, Bell, ExternalLink, FileBarChart, FileText, Images, LayoutDashboard, LogOut, Megaphone, MessageSquare, MessagesSquare, Settings, Users } from "lucide-react";
 import { Logo } from "@/components/site/Logo";
 import { cn } from "@/lib/utils";
 
 const NAV = [
   { href: "/admin", label: "Overview", icon: LayoutDashboard, exact: true },
   { href: "/admin/feedback", label: "Feedback", icon: MessageSquare, badge: true },
+  { href: "/admin/reports", label: "Reports", icon: FileBarChart },
   { href: "/admin/summaries", label: "AI summaries", icon: BarChart3 },
   { href: "/admin/forms", label: "Forms", icon: FileText },
   { href: "/admin/gallery", label: "Gallery", icon: Images },
