@@ -7,22 +7,27 @@ const BASE = () => (process.env.HF_API_BASE || "https://router.huggingface.co/v1
 export type ChatMsg = { role: "system" | "user" | "assistant"; content: string };
 export class AiUnavailable extends Error {}
 
-/** Calls the Hugging Face Inference Providers router (OpenAI-compatible). The key stays on the server. */
+/**
+ * Calls any OpenAI-compatible chat service (Hugging Face router by default, or Groq etc. via HF_API_BASE). The key stays on the server.
+ * Reasoning models (e.g. openai/gpt-oss-20b) spend part of the token budget "thinking": set AI_REASONING_EFFORT=low to keep that small.
+ */
 export async function complete(messages: ChatMsg[], opts: { maxTokens?: number; temperature?: number; timeoutMs?: number } = {}) {
   const key = process.env.HF_API_KEY;
   if (!key) throw new AiUnavailable("HF_API_KEY is not configured");
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 20_000);
+  const effort = process.env.AI_REASONING_EFFORT?.trim();
+  const budget = (opts.maxTokens ?? 400) * (effort ? 4 : 1);
   try {
     const res = await fetch(`${BASE()}/chat/completions`, {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: aiModel(), messages, max_tokens: opts.maxTokens ?? 400, temperature: opts.temperature ?? 0.2, stream: false }),
+      body: JSON.stringify({ model: aiModel(), messages, max_tokens: budget, temperature: opts.temperature ?? 0.2, stream: false, ...(effort ? { reasoning_effort: effort } : {}) }),
       signal: ctrl.signal,
     });
     if (!res.ok) throw new AiUnavailable(`AI service returned ${res.status}`);
     const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-    const text = data.choices?.[0]?.message?.content?.trim();
+    const text = data.choices?.[0]?.message?.content?.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
     if (!text) throw new AiUnavailable("Empty AI response");
     return text;
   } catch (e) {
