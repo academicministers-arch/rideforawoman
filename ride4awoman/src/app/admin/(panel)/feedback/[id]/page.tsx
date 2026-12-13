@@ -7,7 +7,6 @@ import { requireAdmin } from "@/lib/auth";
 import { feedbackConditions, PAGE_SIZE, type ListParams } from "@/lib/feedback-query";
 import { TOPICS } from "@/lib/forms/types";
 import { fmtDate } from "@/lib/utils";
-import { Chip, PageHeader } from "@/components/admin/ui";
 
 export const metadata = { title: "Feedback" };
 type SP = Promise<Record<string, string | string[] | undefined>>;
@@ -29,10 +28,12 @@ export default async function FeedbackList({ searchParams }: { searchParams: SP 
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Feedback" subtitle={`${n} response${n === 1 ? "" : "s"}${active ? " match your filters" : " in total"}`}
-        action={me.canWrite ? <a href={`/api/admin/export?${qs({})}`} className="btn-primary"><Download className="h-4 w-4" aria-hidden /> Export CSV</a> : undefined} />
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div><h1 className="text-2xl">Feedback</h1><p className="text-sm text-ink-mute">{n} response{n === 1 ? "" : "s"}{active ? " match your filters" : " in total"}</p></div>
+        {me.canWrite && <a href={`/api/admin/export?${qs({})}`} className="btn-outline btn-sm"><Download className="h-3.5 w-3.5" /> Export CSV</a>}
+      </div>
 
-      <form method="get" className="card grid gap-3 p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-4" aria-label="Filter feedback">
+      <form method="get" className="card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Filter feedback">
         <div className="sm:col-span-2"><label htmlFor="q" className="label !mb-1 text-xs">Search {me.canSeeContact ? "name, phone, email or reference" : "name or reference"}</label>
           <div className="relative"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-ink-mute" aria-hidden /><input id="q" name="q" defaultValue={p.q} className="field !pl-9" /></div></div>
         <Sel id="kind" label="Service" v={p.kind} opts={[["accommodation", "Accommodation"], ["restaurant", "Restaurant"]]} all="All services" />
@@ -45,16 +46,16 @@ export default async function FeedbackList({ searchParams }: { searchParams: SP 
       </form>
 
       {rows.length === 0 ? (
-        <div className="card flex flex-col items-center p-12 text-center"><span className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-sand-100"><Inbox className="h-7 w-7 text-ink-mute" aria-hidden /></span><h2 className="mt-4 text-lg font-semibold">{active ? "No feedback matches these filters" : "No feedback yet"}</h2><p className="mt-1 text-sm text-ink-soft">{active ? "Try removing a filter." : "Responses will appear here as guests submit the forms."}</p></div>
+        <div className="card flex flex-col items-center p-12 text-center"><Inbox className="h-10 w-10 text-sand-300" aria-hidden /><h2 className="mt-3 text-lg">{active ? "No feedback matches these filters" : "No feedback yet"}</h2><p className="mt-1 text-sm text-ink-soft">{active ? "Try removing a filter." : "Responses will appear here as guests submit the forms."}</p></div>
       ) : (
         <div className="card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[44rem] text-left text-sm">
               <caption className="sr-only">Feedback submissions</caption>
-              <thead className="border-b border-sand-200 bg-sand-50 text-xs uppercase tracking-wide text-ink-mute"><tr><th className="px-4 py-3 font-semibold">Reference</th><th className="px-4 py-3 font-semibold">Submitted</th><th className="px-4 py-3 font-semibold">Guest</th><th className="px-4 py-3 font-semibold">Service</th><th className="px-4 py-3 font-semibold">Rating</th><th className="px-4 py-3 font-semibold">Status</th></tr></thead>
+              <thead className="bg-sand-100 text-xs uppercase tracking-wide text-ink-mute"><tr><th className="px-4 py-3 font-semibold">Reference</th><th className="px-4 py-3 font-semibold">Submitted</th><th className="px-4 py-3 font-semibold">Guest</th><th className="px-4 py-3 font-semibold">Service</th><th className="px-4 py-3 font-semibold">Rating</th><th className="px-4 py-3 font-semibold">Status</th><th className="px-4 py-3 font-semibold"><span className="sr-only">PDF</span></th></tr></thead>
               <tbody className="divide-y divide-sand-200">
                 {rows.map((r) => (
-                  <tr key={r.id} className="transition hover:bg-sand-50">
+                  <tr key={r.id} className="hover:bg-sand-50">
                     <td className="px-4 py-3"><Link href={`/admin/feedback/${r.id}`} className="font-mono text-xs font-semibold text-forest-700 hover:underline">{r.ref}</Link></td>
                     <td className="whitespace-nowrap px-4 py-3 text-ink-soft">{fmtDate(r.createdAt)}</td>
                     <td className="px-4 py-3">{r.name ?? <span className="text-ink-mute">Anonymous</span>}</td>
@@ -64,12 +65,13 @@ export default async function FeedbackList({ searchParams }: { searchParams: SP 
                       {r.reviewStatus === "unreviewed" ? <Chip tone="clay">Unreviewed</Chip> : <Chip>Reviewed</Chip>}
                       {r.resolution === "open" && <Chip tone="clay">Follow-up open</Chip>}{r.resolution === "resolved" && <Chip tone="forest">Resolved</Chip>}
                     </div></td>
+                    <td className="px-4 py-3 text-right"><a href={`/api/admin/feedback/${r.id}/pdf`} className="inline-flex items-center gap-1 text-xs font-medium text-forest-700 hover:underline" aria-label={`Download PDF for ${r.ref}`}><Download className="h-3.5 w-3.5" aria-hidden /> PDF</a></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <nav className="flex items-center justify-between border-t border-sand-200 px-5 py-3.5 text-sm" aria-label="Pagination">
+          <nav className="flex items-center justify-between border-t border-sand-200 px-4 py-3 text-sm" aria-label="Pagination">
             <span className="text-ink-mute">Page {page} of {pages}</span>
             <div className="flex gap-2">
               {page > 1 ? <Link href={`/admin/feedback?${qs({ page: page - 1 })}`} className="btn-outline btn-sm">Previous</Link> : <span className="btn-outline btn-sm opacity-40">Previous</span>}
@@ -85,3 +87,7 @@ export default async function FeedbackList({ searchParams }: { searchParams: SP 
 function Sel({ id, label, v, opts, all }: { id: string; label: string; v?: string; opts: (readonly [string, string])[]; all: string }) {
   return <div><label htmlFor={id} className="label !mb-1 text-xs">{label}</label><select id={id} name={id} defaultValue={v ?? ""} className="field"><option value="">{all}</option>{opts.map(([val, text]) => <option key={val} value={val}>{text}</option>)}</select></div>;
 }
+function Chip({ children, tone = "neutral" }: { children: React.ReactNode; tone?: "neutral" | "clay" | "forest" }) {
+  const c = { neutral: "bg-sand-100 text-ink-soft", clay: "bg-clay-50 text-clay-800", forest: "bg-forest-50 text-forest-800" }[tone];
+  return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${c}`}>{children}</span>;
+      }
