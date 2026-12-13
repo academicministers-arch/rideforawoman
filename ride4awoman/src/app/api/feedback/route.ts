@@ -6,6 +6,7 @@ import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { safeJson, makeRef, uid } from "@/lib/utils";
 import { answerToText, computeOverall, deriveTags, isLowRated, sentimentOf, validateAnswers } from "@/lib/forms/logic";
 import { validateContact } from "@/lib/forms/contact";
+import { pdfUrlFor } from "@/lib/report/pdf-token";
 import type { QConfig, QDef } from "@/lib/forms/types";
 
 export const dynamic = "force-dynamic";
@@ -63,6 +64,8 @@ export async function POST(req: Request) {
     if (tags.length) await tx.insert(feedbackTags).values(tags.map((tag) => ({ feedbackId: id, tag })));
   });
 
-  return NextResponse.json({ ok: true, ref });
+  let pdfUrl: string | undefined;
+  try { pdfUrl = pdfUrlFor(ref); } catch { /* AUTH_SECRET missing: submission still succeeds, just without a download link */ }
+  return NextResponse.json({ ok: true, ref, pdfUrl });
 }
 const str = (v: unknown) => (typeof v === "string" ? v : undefined);
