@@ -90,4 +90,4 @@ function Sel({ id, label, v, opts, all }: { id: string; label: string; v?: strin
 function Chip({ children, tone = "neutral" }: { children: React.ReactNode; tone?: "neutral" | "clay" | "forest" }) {
   const c = { neutral: "bg-sand-100 text-ink-soft", clay: "bg-clay-50 text-clay-800", forest: "bg-forest-50 text-forest-800" }[tone];
   return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${c}`}>{children}</span>;
-      }
+}
