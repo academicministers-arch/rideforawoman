@@ -1,127 +1,205 @@
+"use client";
 import Link from "next/link";
-import { notFound } from "next/navigation";
-import { asc, desc, eq } from "drizzle-orm";
-import { ArrowLeft, Download, Sparkles, Star } from "lucide-react";
-import { db } from "@/lib/db/client";
-import { adminNotes, aiSummaries, feedback, feedbackAnswers, feedbackTags, formVersions } from "@/lib/db/schema";
-import { requireAdmin } from "@/lib/auth";
-import { answerToText } from "@/lib/forms/logic";
-import { isRating, type AnswerValue, type QConfig } from "@/lib/forms/types";
-import { fmtDate, safeJson } from "@/lib/utils";
-import { aiConfigured } from "@/lib/ai";
-import { ActionForm, ConfirmAction, SubmitButton } from "@/components/admin/ui";
-import { addNote, deleteFeedback, setResolution, setReviewed, summarizeFeedbackAction } from "../actions";
+import { useMemo, useState } from "react";
+import { useForm, Controller, type Resolver, type FieldValues } from "react-hook-form";
+import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Download, Loader2, Star } from "lucide-react";
+import { validateAnswers } from "@/lib/forms/logic";
+import { validateContact } from "@/lib/forms/contact";
+import { DEFAULT_STAR_LABELS, type QDef } from "@/lib/forms/types";
+import { cn } from "@/lib/utils";
 
-export const metadata = { title: "Feedback record" };
+const PER_STEP = 4;
+import { CONTACT } from "@/lib/contact";
+type Values = FieldValues;
 
-export default async function FeedbackDetail({ params }: { params: Promise<{ id: string }> }) {
-  const me = await requireAdmin();
-  const { id } = await params;
-  const [f] = await db.select().from(feedback).where(eq(feedback.id, id)).limit(1);
-  if (!f) notFound();
-  const [answers, notes, tags, summaries, ver] = await Promise.all([
-    db.select().from(feedbackAnswers).where(eq(feedbackAnswers.feedbackId, id)).orderBy(asc(feedbackAnswers.position)),
-    db.select().from(adminNotes).where(eq(adminNotes.feedbackId, id)).orderBy(desc(adminNotes.createdAt)),
-    db.select().from(feedbackTags).where(eq(feedbackTags.feedbackId, id)),
-    db.select().from(aiSummaries).where(eq(aiSummaries.feedbackId, id)).orderBy(desc(aiSummaries.createdAt)).limit(1),
-    f.formVersionId ? db.select().from(formVersions).where(eq(formVersions.id, f.formVersionId)).limit(1) : Promise.resolve([]),
-  ]);
-  const summary = summaries[0];
-  const hidden = { id };
+export function FeedbackForm({ kind, versionId, questions, preview = false }: { kind: "accommodation" | "restaurant"; versionId: string; questions: QDef[]; preview?: boolean }) {
+  const steps = useMemo(() => {
+    const pages: QDef[][] = [];
+    const explicit = questions.some((q) => q.config.newPage);
+    for (const q of questions) {
+      const cur = pages[pages.length - 1];
+      if (!cur || (explicit ? q.config.newPage : cur.length >= PER_STEP)) pages.push([q]); else cur.push(q);
+    }
+    return pages;
+  }, [questions]);
+  const total = steps.length + 1; // + "about you"
+  const [step, setStep] = useState(0);
+  const [done, setDone] = useState<string | null>(null);
+  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [pdfFile, setPdfFile] = useState<{ b64: string; name: string } | null>(null);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
+  // The same validation code runs here and on the server.
+  const resolver: Resolver<Values> = async (values) => {
+    const { errors, clean } = validateAnswers(questions, values);
+    const c = validateContact({ name: values.__name, phone: values.__phone, email: values.__email, visitDate: values.__visitDate, consent: !!values.__consent });
+    const all: Record<string, { type: string; message: string }> = {};
+    for (const [k, m] of Object.entries(errors)) all[k] = { type: "validate", message: m };
+    for (const [k, m] of Object.entries(c.errors)) all[`__${k}`] = { type: "validate", message: m };
+    return Object.keys(all).length ? { values: {}, errors: all as never } : { values: { ...clean }, errors: {} };
+  };
+  const { control, register, trigger, getValues, setError, formState: { errors } } = useForm<Values>({ resolver, mode: "onTouched", defaultValues: {} });
+
+  const fieldsFor = (s: number) => (s < steps.length ? steps[s].map((q) => q.key) : ["__name", "__phone", "__email", "__visitDate", "__consent"]);
+  const next = async () => { if (await trigger(fieldsFor(step))) { setStep(step + 1); window.scrollTo({ top: 0, behavior: "smooth" }); } };
+  const back = () => { setStep(step - 1); window.scrollTo({ top: 0, behavior: "smooth" }); };
+
+  async function submit() {
+    if (preview) return;
+    if (!(await trigger())) {
+      const firstBad = steps.findIndex((p) => p.some((q) => errors[q.key]));
+      if (firstBad >= 0) setStep(firstBad);
+      return;
+    }
+    setBusy(true); setServerError(null);
+    try {
+      const v = getValues();
+      const answers: Record<string, unknown> = {};
+      for (const q of questions) if (v[q.key] !== undefined) answers[q.key] = v[q.key];
+      if (!Object.values(answers).some((x) => x !== "" && x !== undefined && !(Array.isArray(x) && !x.length))) { setServerError("Please answer at least one question before sending."); setBusy(false); return; }
+      const res = await fetch("/api/feedback", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind, versionId, answers, name: v.__name, phone: v.__phone, email: v.__email, visitDate: v.__visitDate, consent: !!v.__consent, website: v.__hp }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) { setDone(data.ref ?? ""); setPdfUrl(typeof data.pdfUrl === "string" ? data.pdfUrl : null); setPdfFile(typeof data.pdfBase64 === "string" ? { b64: data.pdfBase64, name: typeof data.pdfName === "string" ? data.pdfName : "feedback.pdf" } : null); window.scrollTo({ top: 0 }); return; }
+      if (res.status === 422 && data.fields) {
+        for (const [k, m] of Object.entries(data.fields as Record<string, string>)) setError(k, { message: m });
+        setServerError(data.error);
+      } else setServerError(data.error || "Something went wrong. Please try again.");
+    } catch { setServerError("We could not reach the server. Please check your connection and try again."); }
+    finally { setBusy(false); }
+  }
+
+  function savePdf() {
+    if (!pdfFile) return;
+    const bytes = Uint8Array.from(atob(pdfFile.b64), (c) => c.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = pdfFile.name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+
+  if (done !== null) {
+    return (
+      <div className="card p-8 text-center" role="status">
+        <CheckCircle2 className="mx-auto h-12 w-12 text-forest-600" aria-hidden />
+        <h2 className="mt-4 text-2xl">Thank you for your feedback</h2>
+        <p className="mt-2 text-ink-soft">We have received your response. Our team reads every comment, and it helps us improve.</p>
+        {done && done !== "RFW-000000" && <p className="mt-4 text-sm text-ink-mute">Your reference: <span className="font-mono font-semibold text-ink">{done}</span></p>}
+        {pdfFile ? <button type="button" onClick={savePdf} className="btn-outline mt-5 inline-flex items-center gap-2"><Download className="h-4 w-4" aria-hidden /> Download a PDF copy of your response</button>
+        : pdfUrl && <a href={pdfUrl} download className="btn-outline mt-5 inline-flex items-center gap-2"><Download className="h-4 w-4" aria-hidden /> Download a PDF copy of your response</a>}
+        <p className="mt-4 text-sm text-ink-soft">We would love you to follow Ride 4 a Woman on Facebook and <a className="underline" href={CONTACT.instagram} target="_blank" rel="noopener noreferrer">Instagram</a>, and to leave your comment on <a className="underline" href={CONTACT.tripAdvisor} target="_blank" rel="noopener noreferrer">Trip Advisor</a> too.</p>
+        <Link href="/" className="btn-primary mt-6">Back to home</Link>
+      </div>
+    );
+  }
+
+  const last = step === total - 1;
   return (
-    <div className="space-y-5">
-      <Link href="/admin/feedback" className="inline-flex items-center gap-1.5 text-sm text-ink-soft hover:text-ink"><ArrowLeft className="h-4 w-4" /> All feedback</Link>
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl">Feedback <span className="font-mono text-xl text-forest-700">{f.ref}</span></h1>
-        <span className="rounded-full bg-sand-100 px-2.5 py-1 text-xs font-medium capitalize">{f.kind}</span>
-        {f.reviewStatus === "unreviewed" ? <span className="rounded-full bg-clay-50 px-2.5 py-1 text-xs font-medium text-clay-800">Unreviewed</span> : <span className="rounded-full bg-sand-100 px-2.5 py-1 text-xs font-medium">Reviewed{f.reviewedBy ? ` by ${f.reviewedBy}` : ""}</span>}
-        {f.resolution === "open" && <span className="rounded-full bg-clay-50 px-2.5 py-1 text-xs font-medium text-clay-800">Follow-up open</span>}
-        {f.resolution === "resolved" && <span className="rounded-full bg-forest-50 px-2.5 py-1 text-xs font-medium text-forest-800">Resolved</span>}
-        <a href={`/api/admin/feedback/${id}/pdf`} className="btn-outline btn-sm ml-auto"><Download className="h-3.5 w-3.5" aria-hidden /> Download PDF</a>
+    <form noValidate onSubmit={(e) => { e.preventDefault(); if (last) submit(); else next(); }} aria-label="Feedback form">
+      {preview && <p className="mb-4 rounded-xl bg-clay-50 px-4 py-3 text-sm text-clay-800 ring-1 ring-clay-200">Preview only: nothing is saved when you press Submit.</p>}
+      <div className="mb-6">
+        <div className="flex items-center justify-between text-sm"><span className="font-medium text-ink">Step {step + 1} of {total}</span><span className="text-ink-mute">{last ? "About you (optional)" : "Your experience"}</span></div>
+        <div className="mt-2 h-2 overflow-hidden rounded-full bg-sand-200" role="progressbar" aria-valuemin={1} aria-valuemax={total} aria-valuenow={step + 1} aria-label="Form progress"><div className="h-full rounded-full bg-forest-600 transition-all" style={{ width: `${((step + 1) / total) * 100}%` }} /></div>
+        <p className="mt-2 text-xs text-ink-mute">Questions marked <span className="font-semibold text-red-700">*</span> are required. All others are optional.</p>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[1fr_22rem]">
-        <div className="space-y-5">
-          <section className="card p-5" aria-label="Guest">
-            <h2 className="font-sans text-sm font-semibold">Guest</h2>
-            <dl className="mt-3 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
-              <Item k="Name" v={f.name ?? "Anonymous"} />
-              <Item k="Submitted" v={fmtDate(f.createdAt)} />
-              <Item k="Date of visit" v={f.visitDate ?? "—"} />
-              <Item k="Overall rating" v={f.overallRating !== null ? `${f.overallRating.toFixed(1)} / 5 (${f.sentiment})` : "—"} />
-              {me.canSeeContact ? <><Item k="Phone" v={f.phone ?? "—"} /><Item k="Email" v={f.email ?? "—"} /></> : <Item k="Contact details" v="Hidden for your role" />}
-              <Item k="Form version" v={ver[0] ? `Version ${ver[0].versionNumber}` : "—"} />
-            </dl>
-            {tags.length > 0 && <div className="mt-4 flex flex-wrap gap-1.5" aria-label="Topics">{tags.map((t) => <Link key={t.tag} href={`/admin/feedback?topic=${encodeURIComponent(t.tag)}`} className="rounded-full bg-forest-50 px-2.5 py-1 text-xs font-medium text-forest-800 hover:bg-forest-100">{t.tag}</Link>)}</div>}
-          </section>
+      <div className="card space-y-8 p-5 sm:p-7">
+        {step < steps.length && steps[step].map((q) => (
+          <fieldset key={q.key} aria-describedby={errors[q.key] ? `${q.key}-err` : undefined}>
+            <legend className="label !mb-1">{q.label}{q.required && <span className="ml-1 text-red-700" aria-label="required">*</span>}</legend>
+            {q.description && <p className="hint !mt-0 mb-2">{q.description}</p>}
+            <Controller control={control} name={q.key} render={({ field }) => <QuestionInput q={q} value={field.value} onChange={(v) => { field.onChange(v); }} onBlur={field.onBlur} />} />
+            <p id={`${q.key}-err`} className="err min-h-5" aria-live="polite">{errors[q.key] ? String(errors[q.key]?.message) : ""}</p>
+          </fieldset>
+        ))}
 
-          <section className="card" aria-label="Original answers">
-            <div className="border-b border-sand-200 px-5 py-3"><h2 className="font-sans text-sm font-semibold">Original questions and answers</h2><p className="text-xs text-ink-mute">Shown exactly as the guest saw and answered them.</p></div>
-            <ol className="divide-y divide-sand-200">
-              {answers.map((a) => {
-                const cfg = safeJson<QConfig>(a.config, {});
-                const v = safeJson<AnswerValue | undefined>(a.valueJson, undefined);
-                return (
-                  <li key={a.id} className="px-5 py-4">
-                    <p className="text-sm font-medium">{a.label}{a.category && <span className="ml-2 rounded bg-sand-100 px-1.5 py-0.5 text-[11px] font-normal text-ink-mute">{a.category}</span>}</p>
-                    {a.type === "star_rating" && typeof v === "number" ? (
-                      <p className="mt-1 flex items-center gap-2 text-sm"><span className="flex" aria-hidden>{[1, 2, 3, 4, 5].map((i) => <Star key={i} className={`h-4 w-4 ${i <= v ? "fill-clay-400 text-clay-500" : "text-sand-300"}`} />)}</span>{answerToText({ type: a.type, config: cfg }, v)}</p>
-                    ) : isRating(a.type) ? <p className="mt-1 text-sm tabular-nums">{answerToText({ type: a.type, config: cfg }, v)}</p>
-                    : <p className="mt-1 whitespace-pre-line text-sm text-ink-soft">{answerToText({ type: a.type, config: cfg }, v) || "—"}</p>}
-                  </li>
-                );
-              })}
-              {answers.length === 0 && <li className="px-5 py-6 text-sm text-ink-mute">No answers were recorded.</li>}
-            </ol>
-          </section>
-        </div>
-
-        <div className="space-y-5">
-          {me.canWrite && (
-            <section className="card space-y-4 p-5" aria-label="Review and resolution">
-              <h2 className="font-sans text-sm font-semibold">Review</h2>
-              <ActionForm action={setReviewed}><input type="hidden" name="id" value={id} /><input type="hidden" name="reviewed" value={f.reviewStatus === "reviewed" ? "0" : "1"} /><SubmitButton className="btn-outline btn-sm w-full">{f.reviewStatus === "reviewed" ? "Mark as unreviewed" : "Mark as reviewed"}</SubmitButton></ActionForm>
-              <div className="flex flex-wrap gap-2">
-                {f.resolution !== "resolved" && <ActionForm action={setResolution}><input type="hidden" name="id" value={id} /><input type="hidden" name="resolution" value="resolved" /><SubmitButton className="btn-primary btn-sm">Mark as resolved</SubmitButton></ActionForm>}
-                {f.resolution !== "open" && <ActionForm action={setResolution}><input type="hidden" name="id" value={id} /><input type="hidden" name="resolution" value="open" /><SubmitButton className="btn-outline btn-sm">{f.resolution === "resolved" ? "Reopen" : "Flag for follow-up"}</SubmitButton></ActionForm>}
-                {f.resolution === "open" && <ActionForm action={setResolution}><input type="hidden" name="id" value={id} /><input type="hidden" name="resolution" value="none" /><SubmitButton className="btn-outline btn-sm">No follow-up needed</SubmitButton></ActionForm>}
-              </div>
-              {f.resolvedAt && <p className="text-xs text-ink-mute">Resolved {fmtDate(f.resolvedAt)}{f.resolvedBy ? ` by ${f.resolvedBy}` : ""}</p>}
-            </section>
-          )}
-
-          <section className="card p-5" aria-label="Internal notes">
-            <h2 className="font-sans text-sm font-semibold">Internal notes</h2>
-            <p className="text-xs text-ink-mute">Visible to administrators only, never to guests.</p>
-            {me.canWrite && (
-              <ActionForm action={addNote} className="mt-3"><input type="hidden" name="id" value={id} /><label htmlFor="note" className="sr-only">New note</label><textarea id="note" name="body" rows={3} maxLength={2000} className="field" placeholder="e.g. Called the guest, offered a refund of the laundry fee." /><div className="mt-2"><SubmitButton>Add note</SubmitButton></div></ActionForm>
-            )}
-            <ul className="mt-4 space-y-3">{notes.map((n) => <li key={n.id} className="rounded-xl bg-sand-50 p-3 text-sm"><p className="whitespace-pre-line">{n.body}</p><p className="mt-1 text-xs text-ink-mute">{n.authorName} · {fmtDate(n.createdAt)}</p></li>)}{notes.length === 0 && <li className="text-sm text-ink-mute">No notes yet.</li>}</ul>
-          </section>
-
-          <section className="card p-5" aria-label="AI summary">
-            <div className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-clay-600" aria-hidden /><h2 className="font-sans text-sm font-semibold">AI summary</h2></div>
-            {summary ? (
-              <div className="mt-3 rounded-xl border border-dashed border-clay-300 bg-clay-50/50 p-3">
-                <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-clay-700">AI-generated · not the guest&apos;s words</p>
-                <p className="whitespace-pre-line text-sm">{summary.content}</p>
-                <p className="mt-2 text-xs text-ink-mute">{fmtDate(summary.createdAt)} · {summary.model}</p>
-              </div>
-            ) : <p className="mt-2 text-sm text-ink-mute">No summary yet.</p>}
-            {me.canWrite && (aiConfigured() ? <ActionForm action={summarizeFeedbackAction} className="mt-3"><input type="hidden" name="id" value={id} /><SubmitButton className="btn-outline btn-sm" pendingText="Summarising…">{summary ? "Regenerate" : "Generate summary"}</SubmitButton></ActionForm> : <p className="mt-3 text-xs text-ink-mute">AI is not configured (HF_API_KEY).</p>)}
-          </section>
-
-          {me.canWrite && (
-            <section className="card p-5" aria-label="Danger zone">
-              <h2 className="font-sans text-sm font-semibold text-red-800">Delete this record</h2>
-              <p className="mt-1 text-xs text-ink-mute">Permanently removes the response, its answers and notes. Use for data-removal requests.</p>
-              <div className="mt-3"><ConfirmAction action={deleteFeedback} fields={hidden} label="Delete feedback" title="Delete this feedback?" description="This cannot be undone. The response, answers, notes and AI summary will be permanently removed." confirmLabel="Delete permanently" danger className="btn-outline btn-sm !border-red-300 !text-red-800" /></div>
-            </section>
-          )}
-        </div>
+        {last && (
+          <div className="space-y-5">
+            <p className="text-sm text-ink-soft">You can stay anonymous. If you would like us to follow up, you may add your details. Sharing your contact details is optional. We use them to respond to you and to update you on project progress.</p>
+            <div><label htmlFor="__name" className="label">Your name <span className="font-normal text-ink-mute">(optional)</span></label><input id="__name" className="field" autoComplete="name" {...register("__name")} /><p className="err min-h-5" aria-live="polite">{errors.__name ? String(errors.__name.message) : ""}</p></div>
+            <div className="grid gap-5 sm:grid-cols-2">
+              <div><label htmlFor="__phone" className="label">Phone <span className="font-normal text-ink-mute">(optional)</span></label><input id="__phone" type="tel" inputMode="tel" className="field" autoComplete="tel" {...register("__phone")} /><p className="err min-h-5" aria-live="polite">{errors.__phone ? String(errors.__phone.message) : ""}</p></div>
+              <div><label htmlFor="__email" className="label">Email <span className="font-normal text-ink-mute">(optional)</span></label><input id="__email" type="email" className="field" autoComplete="email" {...register("__email")} /><p className="err min-h-5" aria-live="polite">{errors.__email ? String(errors.__email.message) : ""}</p></div>
+            </div>
+            <div><label htmlFor="__visitDate" className="label">Date of visit <span className="font-normal text-ink-mute">(optional)</span></label><input id="__visitDate" type="date" max={new Date().toISOString().slice(0, 10)} className="field sm:max-w-xs" {...register("__visitDate")} /><p className="err min-h-5" aria-live="polite">{errors.__visitDate ? String(errors.__visitDate.message) : ""}</p></div>
+            <div className="absolute -left-[9999px]" aria-hidden><label>Leave this empty<input tabIndex={-1} autoComplete="off" {...register("__hp")} /></label></div>
+            <div>
+              <label className="flex items-start gap-3 text-sm text-ink-soft"><input type="checkbox" className="mt-1 h-4 w-4 accent-forest-700" {...register("__consent")} /> <span>If I give my name, phone or email, I agree that Ride 4 a Woman may store them with my feedback and use them to respond to me. <Link href="/privacy" className="underline" target="_blank">Privacy notice</Link></span></label>
+              <p className="err min-h-5" aria-live="polite">{errors.__consent ? String(errors.__consent.message) : ""}</p>
+            </div>
+          </div>
+        )}
       </div>
-    </div>
+
+      {serverError && <p className="mt-4 flex items-start gap-2 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800" role="alert"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />{serverError}</p>}
+
+      <div className="mt-6 flex items-center justify-between gap-3">
+        <button type="button" onClick={back} disabled={step === 0 || busy} className="btn-outline"><ArrowLeft className="h-4 w-4" /> Back</button>
+        {last ? (
+          <button type="submit" disabled={busy || preview} className="btn-primary">{busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Sending…</> : "Submit feedback"}</button>
+        ) : (
+          <button type="submit" className="btn-primary">Next <ArrowRight className="h-4 w-4" /></button>
+        )}
+      </div>
+    </form>
   );
 }
-const Item = ({ k, v }: { k: string; v: string }) => <div><dt className="text-xs text-ink-mute">{k}</dt><dd className="font-medium">{v}</dd></div>;
+
+function QuestionInput({ q, value, onChange, onBlur }: { q: QDef; value: unknown; onChange: (v: unknown) => void; onBlur: () => void }) {
+  switch (q.type) {
+    case "star_rating": {
+      const labels = q.config.scaleLabels?.length === 5 ? q.config.scaleLabels : DEFAULT_STAR_LABELS;
+      const n = Number(value) || 0;
+      return (
+        <div>
+          <div role="radiogroup" aria-label={q.label} className="flex gap-1" onBlur={onBlur}>
+            {[1, 2, 3, 4, 5].map((i) => (
+              <button key={i} type="button" role="radio" aria-checked={n === i} aria-label={`${i} of 5, ${labels[i - 1]}`} onClick={() => onChange(n === i && !q.required ? undefined : i)}
+                className="rounded-lg p-1.5 transition hover:scale-110"><Star className={cn("h-9 w-9", i <= n ? "fill-clay-400 text-clay-500" : "text-sand-300")} /></button>
+            ))}
+          </div>
+          <p className="mt-1 h-5 text-sm text-ink-mute" aria-live="polite">{n ? labels[n - 1] : "Tap a star to rate"}</p>
+        </div>
+      );
+    }
+    case "numeric_rating": {
+      const min = q.config.min ?? 1, max = q.config.max ?? 10;
+      const pts = Array.from({ length: max - min + 1 }, (_, i) => min + i);
+      const labelled = q.config.scaleLabels?.length === pts.length;
+      return (
+        <div onBlur={onBlur}>
+          <div role="radiogroup" aria-label={q.label} className="flex flex-wrap gap-2">
+            {pts.map((p, idx) => <button key={p} type="button" role="radio" aria-checked={value === p} onClick={() => onChange(!q.required && value === p ? undefined : p)} className={cn("h-11 min-w-11 rounded-xl border px-4 text-sm font-semibold transition", value === p ? "border-forest-700 bg-forest-700 text-white" : "border-sand-300 bg-white hover:bg-forest-50")}>{labelled ? q.config.scaleLabels![idx] : p}</button>)}
+          </div>
+          {(q.config.minLabel || q.config.maxLabel) && <div className="mt-1.5 flex justify-between text-xs text-ink-mute"><span>{q.config.minLabel}</span><span>{q.config.maxLabel}</span></div>}
+        </div>
+      );
+    }
+    case "single_choice":
+    case "yes_no": {
+      const opts = q.type === "yes_no" ? [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }] : q.config.options ?? [];
+      return (
+        <div role="radiogroup" aria-label={q.label} className={cn("grid gap-2", q.type === "yes_no" ? "grid-cols-2 sm:max-w-xs" : "")} onBlur={onBlur}>
+          {opts.map((o) => <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)} className={cn("flex min-h-11 items-center gap-3 rounded-xl border px-4 py-2.5 text-left text-sm transition", value === o.value ? "border-forest-700 bg-forest-50 font-medium text-forest-900" : "border-sand-300 bg-white hover:bg-sand-50")}><span className={cn("h-4 w-4 shrink-0 rounded-full border-2", value === o.value ? "border-forest-700 bg-forest-700 ring-2 ring-inset ring-white" : "border-sand-300")} />{o.label}</button>)}
+        </div>
+      );
+    }
+    case "multiple_choice": {
+      const cur = Array.isArray(value) ? (value as string[]) : [];
+      return (
+        <div role="group" aria-label={q.label} className="grid gap-2" onBlur={onBlur}>
+          {(q.config.options ?? []).map((o) => {
+            const on = cur.includes(o.value);
+            return <button key={o.value} type="button" role="checkbox" aria-checked={on} onClick={() => onChange(on ? cur.filter((x) => x !== o.value) : [...cur, o.value])} className={cn("flex min-h-11 items-center gap-3 rounded-xl border px-4 py-2.5 text-left text-sm transition", on ? "border-forest-700 bg-forest-50 font-medium text-forest-900" : "border-sand-300 bg-white hover:bg-sand-50")}><span className={cn("flex h-4 w-4 shrink-0 items-center justify-center rounded border-2 text-[10px] text-white", on ? "border-forest-700 bg-forest-700" : "border-sand-300")}>{on && "✓"}</span>{o.label}</button>;
+          })}
+        </div>
+      );
+    }
+    case "long_text": return <textarea rows={4} maxLength={2000} className="field" aria-label={q.label} value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} />;
+    case "short_text": return <input type="text" maxLength={200} className="field" aria-label={q.label} value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} />;
+    case "date": return <input type="date" className="field sm:max-w-xs" aria-label={q.label} value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} />;
+  }
+    }
