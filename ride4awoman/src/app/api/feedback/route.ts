@@ -7,13 +7,15 @@ import { safeJson, makeRef, uid } from "@/lib/utils";
 import { answerToText, computeOverall, deriveTags, isLowRated, sentimentOf, validateAnswers } from "@/lib/forms/logic";
 import { validateContact } from "@/lib/forms/contact";
 import { pdfUrlFor } from "@/lib/report/pdf-token";
+import { loadResponse } from "@/lib/report/response-data";
+import { renderResponsePdf, responsePdfName } from "@/lib/report/response-pdf";
 import type { QConfig, QDef } from "@/lib/forms/types";
 
 export const dynamic = "force-dynamic";
 const bad = (error: string, status = 400, fields?: Record<string, string>) => NextResponse.json({ error, fields }, { status });
 
 export async function POST(req: Request) {
-  const rl = rateLimit(`fb:${clientIp(req.headers)}`, 10, 60 * 60_000);
+  const rl = rateLimit(`fb:${clientIp(req.headers)}`, 100, 60 * 60_000);
   if (!rl.ok) return bad("You have sent several responses already. Please try again later.", 429);
   if (Number(req.headers.get("content-length") ?? 0) > 50_000) return bad("Request too large.", 413);
 
@@ -66,6 +68,13 @@ export async function POST(req: Request) {
 
   let pdfUrl: string | undefined;
   try { pdfUrl = pdfUrlFor(ref); } catch { /* AUTH_SECRET missing: submission still succeeds, just without a download link */ }
-  return NextResponse.json({ ok: true, ref, pdfUrl });
+  // Send the PDF itself with the reply so the guest's phone can save it without a second request
+  // to the server (which can fail on weak or restricted mobile connections). Never blocks the submission.
+  let pdfBase64: string | undefined, pdfName: string | undefined;
+  try {
+    const data = await loadResponse({ ref }, true);
+    if (data) { pdfBase64 = (await renderResponsePdf(data, { audience: "guest" })).toString("base64"); pdfName = responsePdfName(ref); }
+  } catch { /* fall back to the download link */ }
+  return NextResponse.json({ ok: true, ref, pdfUrl, pdfBase64, pdfName });
 }
 const str = (v: unknown) => (typeof v === "string" ? v : undefined);
