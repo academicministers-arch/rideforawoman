@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 
 /** Lets a guest download a PDF copy of the response they just sent. Needs the signed link from the thank-you page. */
 export async function GET(req: Request) {
-  if (!rateLimit(`fbpdf:${clientIp(req.headers)}`, 30, 60 * 60_000).ok) return new Response("Too many requests. Please try again later.", { status: 429 });
+  if (!rateLimit(`fbpdf:${clientIp(req.headers)}`, 200, 60 * 60_000).ok) return new Response("Too many requests. Please try again later.", { status: 429 });
   const u = new URL(req.url).searchParams;
   const ref = u.get("ref") ?? "", token = u.get("t") ?? "";
   let valid = false;
